@@ -1,0 +1,310 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Coffee Beans</title><link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#140f0a"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+*{box-sizing:border-box}html,body{overflow-x:clip}
+body{margin:0;background:#140f0a;color:#f5ede4;font-family:-apple-system,system-ui,sans-serif;
+padding:calc(14px + env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom));
+max-width:760px;margin-inline:auto;line-height:1.35}
+h1{font-size:28px;margin:4px 0}h2{font-size:19px;margin:0 0 8px}h3{margin:14px 0 6px;font-size:15px;color:#d8b98a}
+.muted{color:#b8a894}.tiny{font-size:12px}.card{background:#211812;border:1px solid #3a2a1c;border-radius:16px;padding:14px;margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 0;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.stat{background:#211812;border:1px solid #3a2a1c;border-radius:14px;padding:10px;text-align:center}
+.stat b{font-size:20px;display:block}.stat span{font-size:11px;color:#b8a894}
+button{background:#c47b3a;color:#fff;border:0;border-radius:12px;padding:12px 10px;font-size:15px;font-weight:600;cursor:pointer;max-width:100%}
+button.ghost{background:#2c2016;color:#f5ede4;border:1px solid #4a3826}
+button.small{padding:8px 10px;font-size:13px}button.danger{background:#5a2620}
+input,select,textarea{width:100%;min-width:0;max-width:100%;background:#171008;color:#f5ede4;border:1px solid #4a3826;
+border-radius:10px;padding:11px;font-size:16px;margin:4px 0}
+label{font-size:12px;color:#b8a894;display:block;margin-top:8px}
+.chip{display:inline-block;background:#2c2016;border:1px solid #4a3826;border-radius:999px;padding:3px 9px;font-size:12px;margin:2px 2px 2px 0}
+.chip.warn{background:#5a3a14;border-color:#a06a20}.chip.good{background:#23401f;border-color:#3f7a36}.chip.rate{background:#5a2620;border-color:#a04030}
+.stars{color:#f2b04a;letter-spacing:2px}.title{font-size:17px;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;width:100%;background:#1a120bcc;display:flex;border-top:1px solid #3a2a1c;
+padding-bottom:env(safe-area-inset-bottom);z-index:30;backdrop-filter:blur(8px)}
+nav button{flex:1 1 0;min-width:0;background:none;color:#b8a894;border-radius:0;padding:13px 2px;font-size:13px}
+nav button.on{color:#f2a65a}
+.modal{position:fixed;inset:0;background:#000a;z-index:40;overflow-y:auto;padding:calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom))}
+.modal .card{max-width:640px;margin:0 auto}
+img.photo{width:100%;max-height:220px;object-fit:cover;border-radius:12px;margin:6px 0}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));
+background:#2c2016;border:1px solid #a06a20;padding:10px 16px;border-radius:999px;z-index:50;display:none;max-width:92vw;text-align:center}
+.bar{height:8px;background:#171008;border-radius:99px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:#c47b3a}
+</style></head><body>
+<h1>☕ Coffee Beans</h1><div class="muted tiny">Bags, pods &amp; brews — on this device, works offline.</div>
+<div id="app"></div><div id="modal"></div><div id="toast"></div>
+<nav id="nav"></nav>
+<script>
+let DB={bags:[],pods:[],brews:[]},tab='bags',q='',podSys='all',podStatus='all',bagStatus='all';
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now()+Math.floor(Math.random()*9999),today=()=>new Date().toISOString().slice(0,10);
+function toast(m){let t=$('#toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2600)}
+function idb(){return new Promise((res,rej)=>{let r=indexedDB.open('coffee-beans',1);
+ r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function save(){let d=await idb();await new Promise(r=>{let t=d.transaction('kv','readwrite');t.objectStore('kv').put(DB,'db');t.oncomplete=r})}
+async function load(){let d=await idb();let v=await new Promise(r=>{let g=d.transaction('kv').objectStore('kv').get('db');
+ g.onsuccess=()=>r(g.result);g.onerror=()=>r(null)});
+ if(v){DB=v}else{try{DB=await(await fetch('seed.json')).json()}catch(e){}await save()}normalize()}
+function normalize(){DB.bags=DB.bags||[];DB.pods=DB.pods||[];DB.brews=DB.brews||[]}
+const stars=r=>r?'★★★★★'.slice(0,Math.round(r))+'☆☆☆☆☆'.slice(0,5-Math.round(r)):'';
+const money=c=>c!=null?'$'+(c/100).toFixed(2):'';
+function daysSince(d){if(!d)return null;return Math.floor((Date.now()-new Date(d+'T12:00'))/864e5)}
+function fresh(b){let d=daysSince(b.roastDate);if(d==null||b.status=='finished')return'';
+ if(d<4)return`<span class="chip">Resting · ${d}d post-roast</span>`;
+ if(d<=30)return`<span class="chip good">Peak · ${d}d post-roast</span>`;
+ if(d<=60)return`<span class="chip">Good · ${d}d post-roast</span>`;
+ return`<span class="chip warn">Stale · ${d}d post-roast</span>`}
+function render(){renderNav();({bags:viewBags,pods:viewPods,brews:viewBrews,settings:viewSettings})[tab]()}
+function renderNav(){$('#nav').innerHTML=[['bags','🫘 Bags'],['pods','☕ Pods'],['brews','📓 Brews'],['settings','⚙️ Settings']]
+ .map(([k,l])=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render()">${l}</button>`).join('')}
+function stats(){let open=DB.bags.filter(b=>b.status=='open').length,
+ pods=DB.pods.reduce((s,p)=>s+(p.countRemaining||0),0),
+ rated=[...DB.bags,...DB.pods].filter(x=>x.rating),
+ avg=rated.length?(rated.reduce((s,x)=>s+x.rating,0)/rated.length).toFixed(1):'—',
+ need=DB.pods.filter(p=>p.source=='receipt'&&!p.rating&&p.status!='finished').length;
+ return`<div class="grid" style="margin-top:12px">
+ <div class="stat"><b>${open}</b><span>open bags</span></div>
+ <div class="stat"><b>${pods}</b><span>pods left</span></div>
+ <div class="stat"><b>${avg}</b><span>avg rating</span></div>
+ <div class="stat"><b>${need}</b><span>need rating</span></div></div>`}
+function searchBar(ph){return`<input placeholder="${ph}" value="${esc(q)}" oninput="q=this.value;render();let i=document.querySelector('input');i.focus();i.setSelectionRange(i.value.length,i.value.length)">`}
+const match=(x,...f)=>!q||f.some(v=>String(x[v]||'').toLowerCase().includes(q.toLowerCase()));
+
+// ---------- Bags ----------
+function viewBags(){let list=DB.bags.filter(b=>(bagStatus=='all'||b.status==bagStatus)&&match(b,'roaster','name','origin','tastingNotes'));
+ $('#app').innerHTML=stats()+searchBar('Search bags…')+`
+ <div class="row">${['all','open','unopened','finished'].map(s=>`<button class="${bagStatus==s?'':'ghost'} small" onclick="bagStatus='${s}';render()">${s}</button>`).join('')}</div>
+ <button style="width:100%;margin-top:8px" onclick="editBag()">+ Add bag</button>
+ ${list.length?list.map(bagCard).join(''):'<div class="card muted">No bags yet. Add your first bag above.</div>'}`}
+function bagCard(b){let brews=DB.brews.filter(x=>x.bagId==b.id);
+ return`<div class="card"><div class="title">${esc(b.roaster)} — ${esc(b.name)}</div>
+ ${b.photo?`<img class="photo" src="${b.photo}">`:''}
+ <div>${fresh(b)}<span class="chip">${esc(b.status)}</span>${b.roastLevel?`<span class="chip">${esc(b.roastLevel)} roast</span>`:''}
+ ${b.origin?`<span class="chip">${esc(b.origin)}</span>`:''}${b.bagSize?`<span class="chip">${esc(b.bagSize)}</span>`:''}
+ ${b.wouldBuyAgain==true?'<span class="chip good">Buy again ✓</span>':b.wouldBuyAgain==false?'<span class="chip rate">No rebuy</span>':''}</div>
+ ${b.rating?`<div class="stars">${stars(b.rating)} <span class="muted">${b.rating}/5</span></div>`:''}
+ ${b.tastingNotes?`<div>👅 ${esc(b.tastingNotes)}</div>`:''}
+ ${(b.brewMethod||b.brewGrind||b.brewRatio||b.brewTemp)?`<div class="muted">Recipe: ${[b.brewMethod,b.brewGrind,b.brewRatio,b.brewTemp].filter(Boolean).map(esc).join(' · ')}</div>`:''}
+ <div class="muted tiny">${[b.roastDate?'Roasted '+b.roastDate:'',b.openedDate?'Opened '+b.openedDate:'',
+  b.whereBought,money(b.priceCents),brews.length?brews.length+' brew(s) logged':''].filter(Boolean).join(' · ')}</div>
+ ${b.notes?`<div class="muted">${esc(b.notes)}</div>`:''}
+ <div class="row" style="margin-top:8px">
+  <button class="small" onclick="editBrew(${b.id})">Log brew</button>
+  ${b.status=='unopened'?`<button class="ghost small" onclick="setBagStatus(${b.id},'open')">Open</button>`:''}
+  ${b.status=='open'?`<button class="ghost small" onclick="setBagStatus(${b.id},'finished')">Finish</button>`:''}
+  <button class="ghost small" onclick="editBag(${b.id})">Edit</button></div></div>`}
+async function setBagStatus(id,s){let b=DB.bags.find(x=>x.id==id);b.status=s;
+ if(s=='open'&&!b.openedDate)b.openedDate=today();if(s=='finished')b.finishedDate=today();
+ await save();render();toast('Bag '+s)}
+function editBag(id){let b=DB.bags.find(x=>x.id==id)||{status:'unopened'};
+ modal(`<h2>${id?'Edit':'Add'} bag</h2>
+ ${f('Roaster','roaster',b.roaster)}${f('Bean name','name',b.name)}${f('Origin','origin',b.origin)}
+ <label>Roast level</label><select id="m_roastLevel">${['','light','medium-light','medium','medium-dark','dark']
+  .map(v=>`<option ${b.roastLevel==v?'selected':''} value="${v}">${v||'—'}</option>`).join('')}</select>
+ <div class="row"><div>${f('Roast date','roastDate',b.roastDate,'date')}</div><div>${f('Opened date','openedDate',b.openedDate,'date')}</div></div>
+ <div class="row"><div>${f('Bag size','bagSize',b.bagSize)}</div><div>${f('Price $','price',b.priceCents!=null?(b.priceCents/100):'','number')}</div></div>
+ ${f('Where bought','whereBought',b.whereBought)}
+ <label>Status</label><select id="m_status">${['unopened','open','finished'].map(v=>`<option ${b.status==v?'selected':''}>${v}</option>`).join('')}</select>
+ ${f('Tasting notes','tastingNotes',b.tastingNotes)}
+ <div class="row"><div><label>Rating 1–5</label><input id="m_rating" type="number" min="1" max="5" step="0.5" value="${b.rating||''}"></div>
+ <div><label>Buy again?</label><select id="m_buy"><option value="">—</option>
+ <option value="1" ${b.wouldBuyAgain==true?'selected':''}>Yes</option>
+ <option value="0" ${b.wouldBuyAgain==false?'selected':''}>No</option></select></div></div>
+ <h3>Brew recipe</h3><div class="row"><div>${f('Method','brewMethod',b.brewMethod)}</div><div>${f('Grind','brewGrind',b.brewGrind)}</div></div>
+ <div class="row"><div>${f('Ratio','brewRatio',b.brewRatio)}</div><div>${f('Water temp','brewTemp',b.brewTemp)}</div></div>
+ ${f('Notes','notes',b.notes)}
+ <label>Photo</label><input type="file" accept="image/*" onchange="photoPick(this,'bagPhoto')">
+ <div class="row" style="margin-top:12px"><button onclick="saveBag(${id||0})">Save</button>
+ <button class="ghost" onclick="closeModal()">Cancel</button>
+ ${id?`<button class="danger" onclick="delBag(${id})">Delete</button>`:''}</div>`);
+ window._bagPhoto=b.photo||null}
+async function saveBag(id){let g=k=>$('#m_'+k).value.trim();
+ if(!g('roaster')||!g('name'))return alert('Roaster and bean name required');
+ let b={id:id||uid(),roaster:g('roaster'),name:g('name'),origin:g('origin')||null,roastLevel:g('roastLevel')||null,
+ roastDate:g('roastDate')||null,openedDate:g('openedDate')||null,bagSize:g('bagSize')||null,
+ priceCents:g('price')?Math.round(parseFloat(g('price'))*100):null,whereBought:g('whereBought')||null,
+ status:g('status'),tastingNotes:g('tastingNotes')||null,rating:g('rating')?parseFloat(g('rating')):null,
+ wouldBuyAgain:g('buy')==='' ?null:g('buy')=='1',brewMethod:g('brewMethod')||null,brewGrind:g('brewGrind')||null,
+ brewRatio:g('brewRatio')||null,brewTemp:g('brewTemp')||null,notes:g('notes')||null,photo:window._bagPhoto||null,
+ finishedDate:g('status')=='finished'?today():null};
+ if(id)DB.bags=DB.bags.map(x=>x.id==id?b:x);else DB.bags.unshift(b);
+ await save();closeModal();render();ghBackup(false)}
+async function delBag(id){if(!confirm('Delete this bag and its brews?'))return;
+ DB.bags=DB.bags.filter(x=>x.id!=id);DB.brews=DB.brews.filter(x=>x.bagId!=id);
+ await save();closeModal();render()}
+
+// ---------- Pods ----------
+function viewPods(){let list=DB.pods.filter(p=>(podSys=='all'||p.system==podSys)&&(podStatus=='all'||p.status==podStatus)
+ &&match(p,'brand','flavor','line','tastingNotes'));
+ $('#app').innerHTML=stats()+searchBar('Search pods…')+`
+ <div class="row">${['all','keurig','nespresso'].map(s=>`<button class="${podSys==s?'':'ghost'} small" onclick="podSys='${s}';render()">${s=='keurig'?'Keurig':s=='nespresso'?'Nespresso':'All'}</button>`).join('')}</div>
+ <div class="row" style="margin-top:6px">${['all','open','unopened','finished'].map(s=>`<button class="${podStatus==s?'':'ghost'} small" onclick="podStatus='${s}';render()">${s}</button>`).join('')}</div>
+ <button style="width:100%;margin-top:8px" onclick="editPod()">+ Add pod box</button>
+ ${list.length?list.map(podCard).join(''):'<div class="card muted">No pods yet. Add a box above.</div>'}`}
+function podCard(p){let pct=p.countTotal?Math.round(100*(p.countRemaining||0)/p.countTotal):0,
+ need=p.source=='receipt'&&!p.rating&&p.status!='finished';
+ return`<div class="card"><div class="title">${esc(p.brand)} — ${esc(p.flavor)}</div>
+ ${p.photo?`<img class="photo" src="${p.photo}">`:''}
+ <div><span class="chip">${p.system=='keurig'?'Keurig K-Cup':'Nespresso'}</span><span class="chip">${esc(p.status)}</span>
+ ${need?'<span class="chip rate">From receipt · rate it</span>':''}
+ ${p.line?`<span class="chip">${esc(p.line)}</span>`:''}${p.roastLevel?`<span class="chip">${esc(p.roastLevel)} roast</span>`:''}
+ ${p.intensity?`<span class="chip">Intensity ${p.intensity}/13</span>`:''}
+ ${p.cupSize?`<span class="chip">${esc(p.cupSize)}</span>`:''}
+ ${p.caffeine&&p.caffeine!='regular'?`<span class="chip">${esc(p.caffeine)}</span>`:''}
+ ${p.wouldBuyAgain==true?'<span class="chip good">Buy again ✓</span>':p.wouldBuyAgain==false?'<span class="chip rate">No rebuy</span>':''}
+ ${(p.countRemaining??99)<=3&&p.status!='finished'?'<span class="chip warn">Low stock</span>':''}</div>
+ ${p.rating?`<div class="stars">${stars(p.rating)} <span class="muted">${p.rating}/5</span></div>`:''}
+ ${p.tastingNotes?`<div>👅 ${esc(p.tastingNotes)}</div>`:''}
+ <div><b>${p.countRemaining??'?'}</b> <span class="muted">of ${p.countTotal??'?'} pods left</span></div>
+ <div class="bar"><i style="width:${pct}%"></i></div>
+ <div class="muted tiny">${[p.brewSetting?'Brew: '+p.brewSetting:'',p.whereBought,p.boughtDate,money(p.priceCents),
+  p.bestByDate?'Best by '+p.bestByDate:''].filter(Boolean).join(' · ')}</div>
+ ${p.notes?`<div class="muted">${esc(p.notes)}</div>`:''}
+ <div class="row" style="margin-top:8px">
+  <button class="small" onclick="usePod(${p.id},1)" ${p.status=='finished'?'disabled':''}>Use one</button>
+  <button class="ghost small" onclick="usePod(${p.id},-1)">+1 back</button>
+  <button class="ghost small" onclick="editPod(${p.id})">${need?'Rate / Edit':'Edit'}</button></div></div>`}
+async function usePod(id,n){let p=DB.pods.find(x=>x.id==id);
+ p.countRemaining=Math.max(0,(p.countRemaining||0)-n);
+ if(p.status=='unopened'&&n>0){p.status='open';p.openedDate=p.openedDate||today()}
+ if(p.countRemaining==0){p.status='finished';p.finishedDate=today()}
+ else if(p.status=='finished'&&n<0){p.status='open';p.finishedDate=null}
+ await save();render();toast(n>0?'☕ '+p.countRemaining+' left':'Pod added back');ghBackup(false)}
+function editPod(id){let p=DB.pods.find(x=>x.id==id)||{system:'keurig',status:'unopened',caffeine:'regular',source:'manual'};
+ modal(`<h2>${id?'Edit':'Add'} pod box</h2>
+ <label>System</label><select id="m_system"><option value="keurig" ${p.system=='keurig'?'selected':''}>Keurig K-Cup</option>
+ <option value="nespresso" ${p.system=='nespresso'?'selected':''}>Nespresso</option></select>
+ ${f('Brand','brand',p.brand)}${f('Flavor','flavor',p.flavor)}${f('Line / variety','line',p.line)}
+ <div class="row"><div><label>Roast level</label><select id="m_roastLevel">${['','light','medium-light','medium','medium-dark','dark']
+  .map(v=>`<option ${p.roastLevel==v?'selected':''} value="${v}">${v||'—'}</option>`).join('')}</select></div>
+ <div>${f('Intensity 1–13','intensity',p.intensity,'number')}</div></div>
+ <div class="row"><div>${f('Cup size','cupSize',p.cupSize)}</div>
+ <div><label>Caffeine</label><select id="m_caffeine">${['regular','decaf','half-caf']
+  .map(v=>`<option ${p.caffeine==v?'selected':''}>${v}</option>`).join('')}</select></div></div>
+ <div class="row"><div>${f('Pods total','countTotal',p.countTotal,'number')}</div>
+ <div>${f('Pods remaining','countRemaining',p.countRemaining,'number')}</div></div>
+ ${f('Brew setting','brewSetting',p.brewSetting)}
+ <div class="row"><div>${f('Price $','price',p.priceCents!=null?p.priceCents/100:'','number')}</div>
+ <div>${f('Best-by date','bestByDate',p.bestByDate,'date')}</div></div>
+ <div class="row"><div>${f('Where bought','whereBought',p.whereBought)}</div>
+ <div>${f('Bought date','boughtDate',p.boughtDate,'date')}</div></div>
+ <label>Status</label><select id="m_status">${['unopened','open','finished'].map(v=>`<option ${p.status==v?'selected':''}>${v}</option>`).join('')}</select>
+ ${f('Tasting notes','tastingNotes',p.tastingNotes)}
+ <div class="row"><div><label>Rating 1–5</label><input id="m_rating" type="number" min="1" max="5" step="0.5" value="${p.rating||''}"></div>
+ <div><label>Buy again?</label><select id="m_buy"><option value="">—</option>
+ <option value="1" ${p.wouldBuyAgain==true?'selected':''}>Yes</option>
+ <option value="0" ${p.wouldBuyAgain==false?'selected':''}>No</option></select></div></div>
+ ${f('Notes','notes',p.notes)}
+ <label>Photo</label><input type="file" accept="image/*" onchange="photoPick(this,'podPhoto')">
+ <div class="row" style="margin-top:12px"><button onclick="savePod(${id||0})">Save</button>
+ <button class="ghost" onclick="closeModal()">Cancel</button>
+ ${id?`<button class="danger" onclick="delPod(${id})">Delete</button>`:''}</div>`);
+ window._podPhoto=p.photo||null;window._podSource=p.source||'manual';window._podReceipt=p.receiptRef||null}
+async function savePod(id){let g=k=>$('#m_'+k).value.trim();
+ if(!g('brand')||!g('flavor'))return alert('Brand and flavor required');
+ let total=g('countTotal')?parseInt(g('countTotal')):null,
+ rem=g('countRemaining')?parseInt(g('countRemaining')):total;
+ let p={id:id||uid(),system:g('system'),brand:g('brand'),flavor:g('flavor'),line:g('line')||null,
+ roastLevel:g('roastLevel')||null,intensity:g('intensity')?parseInt(g('intensity')):null,
+ cupSize:g('cupSize')||null,caffeine:g('caffeine'),countTotal:total,countRemaining:rem,
+ brewSetting:g('brewSetting')||null,priceCents:g('price')?Math.round(parseFloat(g('price'))*100):null,
+ bestByDate:g('bestByDate')||null,whereBought:g('whereBought')||null,boughtDate:g('boughtDate')||null,
+ status:rem==0?'finished':g('status'),tastingNotes:g('tastingNotes')||null,
+ rating:g('rating')?parseFloat(g('rating')):null,wouldBuyAgain:g('buy')==='' ?null:g('buy')=='1',
+ notes:g('notes')||null,photo:window._podPhoto||null,source:window._podSource||'manual',
+ receiptRef:window._podReceipt||null,openedDate:null,finishedDate:rem==0?today():null};
+ let old=DB.pods.find(x=>x.id==id);if(old){p.openedDate=old.openedDate||null}
+ if(id)DB.pods=DB.pods.map(x=>x.id==id?p:x);else DB.pods.unshift(p);
+ await save();closeModal();render();ghBackup(false)}
+async function delPod(id){if(!confirm('Delete this pod box?'))return;
+ DB.pods=DB.pods.filter(x=>x.id!=id);await save();closeModal();render()}
+
+// ---------- Brews ----------
+function viewBrews(){let list=[...DB.brews].sort((a,b)=>(b.brewedDate||'').localeCompare(a.brewedDate||''));
+ $('#app').innerHTML=stats()+`<button style="width:100%;margin-top:10px" onclick="editBrew()">+ Log brew</button>
+ ${list.length?list.map(br=>{let b=DB.bags.find(x=>x.id==br.bagId);
+  return`<div class="card"><div class="title">${b?esc(b.roaster)+' — '+esc(b.name):'Bag removed'}</div>
+  <div class="muted">${[br.brewedDate,br.method,br.grind,br.ratio,br.waterTemp].filter(Boolean).map(esc).join(' · ')}</div>
+  ${br.rating?`<div class="stars">${stars(br.rating)} <span class="muted">${br.rating}/5</span></div>`:''}
+  ${br.notes?`<div>${esc(br.notes)}</div>`:''}
+  <div class="row" style="margin-top:8px"><button class="ghost small" onclick="delBrew(${br.id})">Delete</button></div></div>`}).join('')
+ :'<div class="card muted">No brews logged yet.</div>'}`}
+function editBrew(bagId){if(!DB.bags.length)return alert('Add a bag first');
+ let b=DB.bags.find(x=>x.id==bagId)||DB.bags[0];
+ modal(`<h2>Log brew</h2><label>Bag</label><select id="m_bagId">
+ ${DB.bags.map(x=>`<option value="${x.id}" ${x.id==b.id?'selected':''}>${esc(x.roaster)} — ${esc(x.name)}</option>`).join('')}</select>
+ ${f('Date','brewedDate',today(),'date')}
+ <div class="row"><div>${f('Method','method',b.brewMethod)}</div><div>${f('Grind','grind',b.brewGrind)}</div></div>
+ <div class="row"><div>${f('Ratio','ratio',b.brewRatio)}</div><div>${f('Water temp','waterTemp',b.brewTemp)}</div></div>
+ <label>Rating 1–5</label><input id="m_rating" type="number" min="1" max="5" step="0.5">
+ ${f('Notes','notes','')}
+ <div class="row" style="margin-top:12px"><button onclick="saveBrew()">Save brew</button>
+ <button class="ghost" onclick="closeModal()">Cancel</button></div>`)}
+async function saveBrew(){let g=k=>$('#m_'+k).value.trim();
+ DB.brews.unshift({id:uid(),bagId:parseInt(g('bagId')),brewedDate:g('brewedDate')||today(),
+ method:g('method')||null,grind:g('grind')||null,ratio:g('ratio')||null,waterTemp:g('waterTemp')||null,
+ rating:g('rating')?parseFloat(g('rating')):null,notes:g('notes')||null});
+ await save();closeModal();tab='brews';render();ghBackup(false)}
+async function delBrew(id){DB.brews=DB.brews.filter(x=>x.id!=id);await save();render()}
+
+// ---------- Settings / backup ----------
+function viewSettings(){$('#app').innerHTML=stats()+`
+ <div class="card"><h2>Backup</h2><div class="row">
+ <button onclick="exportJSON()">Export JSON</button>
+ <button class="ghost" onclick="document.getElementById('imp').click()">Import JSON</button></div>
+ <input id="imp" type="file" accept=".json" style="display:none" onchange="importJSON(this)">
+ <p class="muted tiny">Export saves bags, pods and brews to a file. Import replaces current data.</p></div>
+ <div class="card"><h2>GitHub auto-backup</h2>
+ <p class="muted">1. Create a <b>private</b> repo (e.g. coffee-backup).<br>
+ 2. GitHub → Settings → Developer settings → Fine-grained tokens → Generate: repository access = only that repo, Contents = Read and write.<br>
+ 3. Paste token + repo below. Token stays on this device only, never in the app code. Backup pushes automatically after changes.</p>
+ <input id="ghrepo" placeholder="owner/coffee-backup" value="${esc(localStorage.coffee_ghrepo||'')}">
+ <input id="ghtoken" type="password" placeholder="Fine-grained token" value="${esc(localStorage.coffee_ghtoken||'')}">
+ <div class="row"><button onclick="saveGH()">Save</button>
+ <button class="ghost" onclick="ghBackup(true)">Backup now</button>
+ <button class="ghost" onclick="ghRestore()">Restore</button></div>
+ <div id="ghmsg" class="muted tiny"></div></div>
+ <div class="card"><h2>About</h2><p class="muted tiny">Coffee Beans PWA v1. Data lives on this device (IndexedDB), works offline.
+ Install: Safari Share → Add to Home Screen.</p></div>`}
+function exportJSON(){let b=new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}),
+ a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='coffee-backup.json';a.click()}
+async function importJSON(inp){let file=inp.files[0];if(!file)return;
+ try{DB=JSON.parse(await file.text());normalize();await save();render();toast('Imported ✓')}
+ catch(e){alert('Import failed: '+e.message)}}
+function saveGH(){localStorage.coffee_ghrepo=$('#ghrepo').value.trim();
+ localStorage.coffee_ghtoken=$('#ghtoken').value.trim();toast('GitHub settings saved')}
+const b64=s=>btoa(unescape(encodeURIComponent(s)));
+async function ghBackup(manual){if(!localStorage.coffee_ghtoken||!localStorage.coffee_ghrepo){
+  if(manual)alert('Set token + repo first');return}
+ try{let url=`https://api.github.com/repos/${localStorage.coffee_ghrepo}/contents/coffee-backup.json`,
+  h={Authorization:'Bearer '+localStorage.coffee_ghtoken,Accept:'application/vnd.github+json'},sha;
+  let cur=await fetch(url,{headers:h});if(cur.ok)sha=(await cur.json()).sha;
+  let r=await fetch(url,{method:'PUT',headers:h,body:JSON.stringify({
+   message:'Coffee backup '+new Date().toISOString(),content:b64(JSON.stringify(DB)),sha})});
+  let msg=r.ok?'Backed up to GitHub ✓':'GitHub backup failed ('+r.status+')';
+  if(manual&&$('#ghmsg'))$('#ghmsg').textContent=msg;else if(r.ok)toast(msg)}
+ catch(e){if(manual)alert('Backup error: '+e.message)}}
+async function ghRestore(){try{let r=await fetch(
+ `https://api.github.com/repos/${localStorage.coffee_ghrepo}/contents/coffee-backup.json`,
+ {headers:{Authorization:'Bearer '+localStorage.coffee_ghtoken,Accept:'application/vnd.github.raw+json'}});
+ if(!r.ok)return alert('Restore failed '+r.status);
+ DB=await r.json();normalize();await save();render();toast('Restored from GitHub ✓')}
+ catch(e){alert('Restore error: '+e.message)}}
+
+// ---------- helpers ----------
+function f(label,key,val,type){return`<label>${label}</label><input id="m_${key}" type="${type||'text'}" value="${esc(val??'')}">`}
+function modal(html){$('#modal').innerHTML=`<div class="modal"><div class="card">${html}</div></div>`}
+function closeModal(){$('#modal').innerHTML=''}
+function photoPick(inp,key){let file=inp.files[0];if(!file)return;
+ let img=new Image();img.onload=()=>{let c=document.createElement('canvas'),
+  s=Math.min(1,900/img.width);c.width=img.width*s;c.height=img.height*s;
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  window['_'+key]=c.toDataURL('image/jpeg',0.82);toast('Photo attached ✓')};
+ img.src=URL.createObjectURL(file)}
+load().then(render);
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
